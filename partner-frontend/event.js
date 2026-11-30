@@ -124,6 +124,25 @@ function showPaymentStatus(title, message, reference, shouldScroll = true) {
   }
 }
 
+function showLateManualReceiptForm(data) {
+  const itemSummary = (data.items || [])
+    .map((item) => `${item.quantity} × ${item.ticket_type}`)
+    .join(" + ");
+  manualPaymentInstructions.textContent =
+    `${itemSummary}. Total: ${data.payment_currency} ${Number(data.payment_amount).toLocaleString("en-KE")}. ` +
+    "The reservation hold expired. Do not pay again; if you already paid, submit your M-Pesa code for organizer review. " +
+    "Tickets can be issued only after payment verification and if capacity remains.";
+  mpesaPaymentNumber.textContent = paymentOptions.mpesa.till_number;
+  mpesaAccountName.textContent =
+    paymentOptions.mpesa.account_name || mpesaAccountName.textContent || "Evans Kariuki";
+  manualOrderExpiry.textContent =
+    "Hold expired. Late payments are reviewed only if tickets remain available.";
+  manualPaymentPanel.hidden = false;
+  manualReceiptForm.hidden = false;
+  manualTransactionCode.disabled = false;
+  manualReceiptSubmit.disabled = false;
+}
+
 function renderIssuedTickets(tickets, reference) {
   issuedTickets.replaceChildren();
   if (!Array.isArray(tickets) || tickets.length === 0) {
@@ -198,7 +217,7 @@ function renderTicketTypes() {
 
     const name = document.createElement("span");
     name.textContent = Number(ticket.available) > 0
-      ? `${ticket.name} · ${ticket.available} of ${ticket.capacity} available`
+      ? `${ticket.name} · ${ticket.available} tickets remaining`
       : `${ticket.name} · Sold out`;
     const price = document.createElement("strong");
     price.textContent = `KSh ${Number(ticket.price).toLocaleString("en-KE")}`;
@@ -257,7 +276,7 @@ function renderManualTicketQuantities() {
     description.textContent =
       `${ticket.name} · KSh ${Number(ticket.price).toLocaleString("en-KE")} · ${
         Number(ticket.available) > 0
-          ? `${ticket.available} of ${ticket.capacity} available`
+          ? `${ticket.available} available`
           : "Sold out"
       }`;
     const quantity = document.createElement("input");
@@ -320,7 +339,7 @@ async function loadEvent() {
         dateStyle: "full",
         timeStyle: "short"
       }).format(startsAt);
-    eventVenue.textContent = eventRecord.venue;
+    eventVenue.textContent = "Jesus Is Alive Ministries";
     renderTicketTypes();
     configureManualCheckout();
     if (eventRecord.ticket_types.length === 0) {
@@ -479,7 +498,7 @@ async function checkPaymentStatus() {
     } else if (data.payment_status === "rejected") {
       showPaymentStatus(
         "Payment not approved",
-        "The organizer rejected this payment submission and released the ticket hold. Contact the organizer if you believe this is a mistake.",
+        "The organizer did not approve this payment. Contact the organizer about next steps if you already paid.",
         paymentReference
       );
       window.clearInterval(pollingTimer);
@@ -489,13 +508,39 @@ async function checkPaymentStatus() {
       submitButton.disabled = false;
       paymentReference = null;
       markOrderTerminal();
+    } else if (
+      data.reservation_status === "expired" &&
+      data.payment_status === "submitted"
+    ) {
+      showPaymentStatus(
+        "Late payment code received — awaiting review",
+        "The organizer must verify your M-Pesa code. Tickets can be issued only if payment is confirmed and capacity remains.",
+        paymentReference
+      );
+      window.clearInterval(pollingTimer);
+      manualPaymentPanel.hidden = true;
+      markOrderTerminal();
     } else if (data.reservation_status === "expired") {
+      window.clearInterval(pollingTimer);
+      if (
+        manualCheckoutEnabled &&
+        data.payment_provider === "manual_mpesa" &&
+        data.payment_status === "expired"
+      ) {
+        showLateManualReceiptForm(data);
+        showPaymentStatus(
+          "Reservation hold expired",
+          "If you already paid, submit your M-Pesa transaction code for organizer review. Do not pay again. Approval depends on verification and ticket availability.",
+          paymentReference
+        );
+        markOrderTerminal();
+        return;
+      }
       showPaymentStatus(
         "Reservation expired",
         "The payment window expired before payment was confirmed. Please start a new reservation.",
         paymentReference
       );
-      window.clearInterval(pollingTimer);
       manualPaymentPanel.hidden = true;
       bookingForm.hidden = false;
       manualTransactionCode.disabled = false;
@@ -579,6 +624,7 @@ bookButton.addEventListener("click", () => {
     clearRememberedOrderReference();
     issuedTickets.replaceChildren();
     paymentResults.hidden = true;
+    manualPaymentPanel.hidden = true;
     bookButton.disabled = false;
   }
   bookingForm.hidden = false;
@@ -668,8 +714,9 @@ manualReceiptForm.addEventListener("submit", async (event) => {
       }
     );
     const data = await getJsonResponse(response);
-    manualReceiptFeedback.textContent =
-      `Code received for ${data.payment_reference}. You can safely leave this page while the organizer verifies it.`;
+    manualReceiptFeedback.textContent = data.late_submission
+      ? "Late payment code submitted for organizer review. Tickets are not held and can be issued only if capacity remains."
+      : `Code received for ${data.payment_reference}. You can safely leave this page while the organizer verifies it.`;
     manualTransactionCode.disabled = true;
     await checkPaymentStatus();
   } catch (error) {

@@ -47,7 +47,7 @@ function renderTicketTypes() {
     priceCard.className = "ticket-price-option";
     const name = document.createElement("span");
     name.textContent = Number(ticket.available) > 0
-      ? `${ticket.name} · ${ticket.available} available`
+      ? `${ticket.name} · ${ticket.available} tickets remaining`
       : `${ticket.name} · Sold out`;
     const price = document.createElement("strong");
     price.textContent = `KSh ${Number(ticket.price).toLocaleString("en-KE")}`;
@@ -96,7 +96,7 @@ async function loadEvent() {
         dateStyle: "full",
         timeStyle: "short"
       }).format(startsAt);
-    eventVenue.textContent = eventRecord.venue;
+    eventVenue.textContent = "Jesus Is Alive Ministries";
     renderTicketTypes();
     bookButton.disabled = eventRecord.ticket_types.every(
       (ticket) => Number(ticket.available) < 1

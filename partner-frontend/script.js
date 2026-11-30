@@ -36,7 +36,7 @@ function renderTicketPrices(ticketTypes) {
     const available = Number(ticket.available);
     option.textContent = `${ticket.name}: KSh ${Number(ticket.price).toLocaleString("en-KE")} · ${
       available > 0
-        ? `${available} available`
+        ? `${available} tickets remaining`
         : "Sold out"
     }`;
     ticketPrices.append(option);
@@ -60,14 +60,14 @@ async function loadFeaturedEvent() {
       0
     );
     availabilityLabel.textContent = available > 0
-      ? `${available} tickets available`
+      ? `${available} tickets remaining`
       : "Sold out";
     eventName.textContent = event.name;
     eventDescription.textContent =
       event.description || "Event details will be announced by the organizer.";
     eventDateLabel.textContent = "DATE AND TIME";
     eventDate.textContent = formatEventDate(event.starts_at);
-    eventVenue.textContent = event.venue || "Venue to be announced";
+    eventVenue.textContent = "Jesus Is Alive Ministries";
     renderTicketPrices(ticketTypes);
     eventLink.href = `event.html?id=${encodeURIComponent(event.id)}`;
     eventMessage.textContent = "";

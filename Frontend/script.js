@@ -48,7 +48,7 @@ function createEventCard(event) {
   const available = ticketTypes.reduce((sum, type) => sum + Number(type.available || 0), 0);
   meta.append(
     makeElement("span", "event-tag", "LIVE EVENT"),
-    makeElement("span", "availability", available > 0 ? `${available} tickets available` : "Sold out")
+    makeElement("span", "availability", available > 0 ? `${available} tickets remaining` : "Sold out")
   );
   information.append(
     meta,
@@ -68,7 +68,10 @@ function createEventCard(event) {
   );
   const venueFact = makeElement("div");
   venueFact.append(makeElement("span", "fact-icon", "⌖"), makeElement("div"));
-  venueFact.lastChild.append(makeElement("small", "", "VENUE"), makeElement("p", "", event.venue));
+  venueFact.lastChild.append(
+    makeElement("small", "", "VENUE"),
+    makeElement("p", "", "Jesus Is Alive Ministries")
+  );
   facts.append(dateFact, venueFact);
 
   const footer = makeElement("div", "event-card-footer");
@@ -86,7 +89,7 @@ function createEventCard(event) {
         "",
         `${ticket.name}: KSh ${Number(ticket.price).toLocaleString("en-KE")} · ${
           availableCount > 0
-            ? `${availableCount} available`
+            ? `${availableCount} tickets remaining`
             : "Sold out"
         }`
       ));
