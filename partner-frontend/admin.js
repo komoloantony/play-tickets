@@ -228,18 +228,28 @@ async function loadReservations() {
     } else {
       receipt.textContent = "—";
     }
-    if (
+    const canReviewPayment =
       reservation.payment_provider === "manual_mpesa" &&
-      reservation.status === "pending" &&
-      reservation.payment_status === "submitted"
-    ) {
+      ["pending", "expired"].includes(reservation.status) &&
+      reservation.payment_status === "submitted";
+    const canRejectConfirmedPayment =
+      reservation.payment_provider === "manual_mpesa" &&
+      reservation.status === "confirmed" &&
+      reservation.payment_status === "succeeded";
+    if (canReviewPayment || canRejectConfirmedPayment) {
       const actions = document.createElement("div");
       actions.className = "payment-review-actions";
-      for (const decision of ["approve", "reject"]) {
+      if (reservation.status === "expired") {
+        const lateNote = document.createElement("small");
+        lateNote.textContent = "Late payment: tickets are not held; approval depends on availability.";
+        receipt.append(lateNote);
+      }
+      const decisions = canRejectConfirmedPayment ? ["reject"] : ["approve", "reject"];
+      for (const decision of decisions) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = `payment-review-button ${decision}`;
-        button.textContent = decision === "approve" ? "Approve" : "Reject";
+        button.textContent = canRejectConfirmedPayment ? "Reject confirmed" : decision === "approve" ? "Approve" : "Reject";
         button.addEventListener("click", () => reviewManualPayment(reservation, decision));
         actions.append(button);
       }
@@ -268,7 +278,13 @@ async function loadReservations() {
 async function reviewManualPayment(reservation, decision) {
   if (
     decision === "reject" &&
-    !window.confirm("Reject this payment and release the held tickets?")
+    !window.confirm(
+      reservation.status === "expired"
+        ? "Reject this late payment? If the M-Pesa payment was received, arrange a refund."
+        : reservation.status === "confirmed"
+          ? "Reject this confirmed payment? The issued tickets will be invalidated and the ticket capacity will be released. Arrange a refund if the payment was valid."
+          : "Reject this payment and release the held tickets?"
+    )
   ) {
     return;
   }
@@ -286,7 +302,11 @@ async function reviewManualPayment(reservation, decision) {
         ? result.ticket_email_status === "sent"
           ? "Payment approved, tickets issued, and ticket email sent."
           : "Payment approved and tickets issued, but the ticket email was not sent. Retry it from the reservation row."
-        : "Payment rejected and ticket hold released.",
+        : reservation.status === "confirmed"
+          ? "Confirmed payment rejected. Issued tickets were invalidated and capacity released. Arrange a refund if the payment was valid."
+          : reservation.status === "expired"
+          ? "Late payment rejected. Arrange a refund if the transaction was valid."
+          : "Payment rejected and ticket hold released.",
       "success"
     );
     await loadDashboard();

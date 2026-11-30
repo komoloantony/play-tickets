@@ -86,7 +86,7 @@ function createEventCard(event) {
         "",
         `${ticket.name}: KSh ${Number(ticket.price).toLocaleString("en-KE")} · ${
           availableCount > 0
-            ? `${availableCount} of ${ticket.capacity} available`
+            ? `${availableCount} available`
             : "Sold out"
         }`
       ));

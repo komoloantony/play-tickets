@@ -13,7 +13,9 @@ from functools import wraps
 from io import BytesIO
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+
 from flask import Flask, jsonify, request, send_file
+from flask_cors import CORS
 from database import (
     close_db,
     expire_pending_reservations,
@@ -31,41 +33,37 @@ from ticket_email import TicketEmailError, send_ticket_email
 # Keep a ticket on hold for this long while a buyer is paying.
 RESERVATION_HOLD_MINUTES = 15
 PAYMENT_MODE = os.environ.get("PLAY_TICKETS_PAYMENT_MODE", "manual").lower()
+cors_origins = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8001",
+    "http://localhost:8001",
+    "http://localhost:63342",
+    "https://firebrandtickets.com",
+    "https://www.firebrandtickets.com",
+    "https://play-tickets-1.onrender.com",
+]
+cors_origins.extend(
+    value.strip()
+    for value in os.environ.get("PLAY_TICKETS_CORS_ORIGINS", "").split(",")
+    if value.strip()
+)
 app = Flask(__name__)
+CORS(
+    app,
+    resources={
+        r"/api/.*": {
+            "origins": cors_origins,
+            "methods": ["GET", "POST", "OPTIONS"],
+            "allow_headers": ["Authorization", "Content-Type"],
+        }
+    },
+)
 app.config["SECRET_KEY"] = os.environ.get("PLAY_TICKETS_SECRET", "local-development-key")
 logger = logging.getLogger(__name__)
 
 
 app.teardown_appcontext(close_db)
-
-
-@app.after_request
-def add_local_frontend_cors(response):
-    """Allow trusted local and deployed frontends to call the API."""
-    origin = request.headers.get("Origin")
-    allowed_origins = {
-        "http://127.0.0.1:8000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8001",
-        "http://localhost:8001",
-        "http://localhost:63342",
-        "https://firebrandtickets.com",
-        "https://www.firebrandtickets.com",
-        "https://play-tickets-1.onrender.com",
-    }
-    allowed_origins.update(
-        value.strip()
-        for value in os.environ.get(
-            "PLAY_TICKETS_CORS_ORIGINS", ""
-        ).split(",")
-        if value.strip()
-    )
-    if origin in allowed_origins:
-        response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-        response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
-        response.headers["Vary"] = "Origin"
-    return response
 
 
 def admin_required(view):
@@ -507,12 +505,17 @@ def api_submit_manual_receipt(payment_reference):
     if order["payment_provider"] != "manual_mpesa":
         db.rollback()
         return jsonify({"error": "This order does not use manual M-Pesa payment."}), 409
-    if order["status"] != "pending" or order["expires_at"] <= datetime.now(timezone.utc).isoformat():
+    late_submission = (
+        order["status"] == "expired" and order["payment_status"] == "expired"
+    )
+    active_reservation = (
+        order["status"] == "pending"
+        and order["payment_status"] == "pending"
+        and order["expires_at"] > datetime.now(timezone.utc).isoformat()
+    )
+    if not active_reservation and not late_submission:
         db.rollback()
         return jsonify({"error": "This order has expired or is no longer payable."}), 409
-    if order["payment_status"] != "pending":
-        db.rollback()
-        return jsonify({"error": "A payment receipt has already been submitted for this order."}), 409
 
     submitted_at = datetime.now(timezone.utc).isoformat()
     inserted = db.execute(
@@ -538,7 +541,8 @@ def api_submit_manual_receipt(payment_reference):
     return jsonify({
         "payment_reference": payment_reference,
         "payment_status": "submitted",
-        "reservation_status": "pending",
+        "reservation_status": order["status"],
+        "late_submission": late_submission,
     }), 202
 
 
@@ -1010,6 +1014,8 @@ def api_payment_status(payment_reference):
         db.commit()
         order = dict(order)
         order["status"] = "expired"
+        if order["payment_status"] in {"pending", "processing"}:
+            order["payment_status"] = "expired"
 
     tickets = (
         _tickets_for_order(db, order["id"])
@@ -1392,7 +1398,15 @@ def api_admin_review_manual_payment(payment_reference):
     if order["payment_provider"] != "manual_mpesa":
         db.rollback()
         return jsonify({"error": "This order does not use manual M-Pesa payment."}), 409
-    if order["status"] != "pending" or order["payment_status"] != "submitted":
+    is_confirmed_rejection = (
+        data["decision"] == "reject"
+        and order["status"] == "confirmed"
+        and order["payment_status"] == "succeeded"
+    )
+    if not is_confirmed_rejection and (
+        order["status"] not in {"pending", "expired"}
+        or order["payment_status"] != "submitted"
+    ):
         db.rollback()
         return jsonify({"error": "This order has no reviewable payment submission."}), 409
     submission = db.execute(
@@ -1404,8 +1418,40 @@ def api_admin_review_manual_payment(payment_reference):
         return jsonify({"error": "The M-Pesa transaction code was not found."}), 409
 
     if data["decision"] == "approve":
+        order_to_approve = dict(order)
+        if order["status"] == "expired":
+            items = db.execute(
+                "SELECT t.id, t.capacity, t.name, i.quantity "
+                "FROM order_items i JOIN ticket_types t ON t.id = i.ticket_type_id "
+                "WHERE i.order_id = ? ORDER BY t.id",
+                (order["id"],),
+            ).fetchall()
+            if not items:
+                db.rollback()
+                return jsonify({"error": "The expired order has no ticket items to approve."}), 409
+            placeholders = ", ".join("?" for _ in items)
+            locked_types = _lock_row_in_transaction(
+                db,
+                f"SELECT id FROM ticket_types WHERE id IN ({placeholders}) ORDER BY id",
+                tuple(item["id"] for item in items),
+            ).fetchall()
+            if len(locked_types) != len(items):
+                db.rollback()
+                return jsonify({"error": "One or more ticket categories are no longer available."}), 409
+            for item in items:
+                available = remaining_tickets(item)
+                if item["quantity"] > available:
+                    db.rollback()
+                    return jsonify({
+                        "error": (
+                            f"No longer enough {item['name']} tickets to approve this late payment. "
+                            "Arrange a refund if the payment was received."
+                        ),
+                        "available": available,
+                    }), 409
+            order_to_approve["status"] = "pending"
         payment_status, reservation_status = _record_provider_result(
-            db, order, True, submission["transaction_code"], queue_ticket_email=True
+            db, order_to_approve, True, submission["transaction_code"], queue_ticket_email=True
         )
         email_result = _attempt_ticket_email_delivery(db, order["id"])
     else:
@@ -1414,6 +1460,8 @@ def api_admin_review_manual_payment(payment_reference):
             "provider_transaction_id = ? WHERE id = ?",
             (submission["transaction_code"], order["id"]),
         )
+        # For a confirmed order, the rejected order status makes its issued QR
+        # tickets unusable at check-in while preserving them for audit/history.
         db.commit()
         payment_status, reservation_status = "rejected", "rejected"
         email_result = {"status": "not_sent"}

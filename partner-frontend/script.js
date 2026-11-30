@@ -36,7 +36,7 @@ function renderTicketPrices(ticketTypes) {
     const available = Number(ticket.available);
     option.textContent = `${ticket.name}: KSh ${Number(ticket.price).toLocaleString("en-KE")} · ${
       available > 0
-        ? `${available} of ${ticket.capacity} available`
+        ? `${available} available`
         : "Sold out"
     }`;
     ticketPrices.append(option);
