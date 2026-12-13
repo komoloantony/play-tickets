@@ -34,6 +34,7 @@ from ticket_email import TicketEmailError, send_ticket_email
 # Keep a ticket on hold for this long while a buyer is paying.
 RESERVATION_HOLD_MINUTES = 15
 PAYMENT_MODE = os.environ.get("PLAY_TICKETS_PAYMENT_MODE", "manual").lower()
+SALES_MODE = os.environ.get("PLAY_TICKETS_SALES_MODE", "online").strip().lower()
 cors_origins = [
     "http://127.0.0.1:8000",
     "http://localhost:8000",
@@ -93,6 +94,7 @@ def ticket_type_json(ticket_type):
         "price": ticket_type["price"],
         "capacity": ticket_type["capacity"],
         "available": remaining_tickets(ticket_type),
+        "sales_open": SALES_MODE != "gate",
     }
 
 
@@ -161,6 +163,7 @@ def event_json(event):
         "starts_at": event["starts_at"],
         "description": event["description"],
         "ticket_types": [ticket_type_json(ticket) for ticket in ticket_types],
+        "sales_open": SALES_MODE != "gate",
     }
 
 
@@ -330,6 +333,8 @@ def api_payment_options():
 @app.post("/api/v1/events/<int:event_id>/orders")
 def api_create_manual_order(event_id):
     """Create one manual-M-Pesa order that can contain multiple ticket types."""
+    if SALES_MODE == "gate":
+        return jsonify({"error": "Tickets are currently being sold at the gate."}), 403
     if PAYMENT_MODE != "manual":
         return jsonify({"error": "Manual M-Pesa checkout is not enabled."}), 404
     data = request.get_json(silent=True)
@@ -552,6 +557,8 @@ def api_submit_manual_receipt(payment_reference):
 @app.post("/api/v1/ticket-types/<int:ticket_type_id>/reservations")
 def api_reserve_tickets(ticket_type_id):
     """Hold tickets for 15 minutes while the buyer tries to pay."""
+    if SALES_MODE == "gate":
+        return jsonify({"error": "Tickets are currently being sold at the gate."}), 403
     if PAYMENT_MODE not in {"sandbox", "live"}:
         return jsonify({"error": "Payments are disabled on this server."}), 503
     data = request.get_json(silent=True)

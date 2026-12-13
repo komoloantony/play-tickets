@@ -124,6 +124,23 @@ function renderIssuedTickets(tickets, reference) {
   checkoutResults.append(ticketList);
 }
 
+function showLateManualReceiptForm(data) {
+  const itemSummary = (data.items || [])
+    .map((item) => `${item.quantity} × ${item.ticket_type}`)
+    .join(" + ");
+  manualPaymentInstructions.textContent =
+    `${itemSummary}. Total: ${data.payment_currency} ${Number(data.payment_amount).toLocaleString("en-KE")}. ` +
+    "The reservation hold expired. Do not pay again; if you already paid, submit your M-Pesa code for organizer review. " +
+    "Tickets can be issued only after payment verification and if capacity remains.";
+  mpesaPaymentNumber.textContent = paymentOptions.mpesa.till_number;
+  mpesaAccountName.textContent =
+    paymentOptions.mpesa.account_name || mpesaAccountName.textContent || "Evans Kariuki";
+  manualPaymentPanel.hidden = false;
+  manualReceiptForm.hidden = false;
+  manualTransactionCode.disabled = false;
+  manualReceiptSubmit.disabled = false;
+}
+
 function addSandboxControls(reservation) {
   const note = document.createElement("p");
   note.textContent = "For local testing, choose a simulated payment result. The backend admin token is required.";
@@ -211,7 +228,7 @@ function startLivePaymentPolling(reservation) {
       } else if (data.payment_status === "rejected") {
         showCheckoutResult(
           "Payment not approved",
-          "The organizer rejected this payment submission and released the ticket hold. Contact the organizer if you believe this is a mistake.",
+          "The organizer did not approve this payment. Contact the organizer about next steps if you already paid.",
           reservation.payment_reference
         );
         window.clearInterval(paymentPollingTimer);
@@ -221,20 +238,46 @@ function startLivePaymentPolling(reservation) {
         pendingReservation = null;
         checkoutForm.querySelector('button[type="submit"]').disabled = false;
         markOrderTerminal();
-      } else if (data.reservation_status === "expired") {
+      } else if (
+        data.reservation_status === "expired" &&
+        data.payment_status === "submitted"
+      ) {
         reservation.payment_status = data.payment_status;
         reservation.status = data.reservation_status;
         showCheckoutResult(
-          "Reservation expired",
-          "The payment window expired before payment was confirmed. Please create a new reservation.",
+          "Late payment code received — awaiting review",
+          "The organizer must verify your M-Pesa code. Tickets can be issued only if payment is confirmed and capacity remains.",
           reservation.payment_reference
         );
         window.clearInterval(paymentPollingTimer);
         manualPaymentPanel.hidden = true;
-        checkoutForm.hidden = false;
-        manualTransactionCode.disabled = false;
-        pendingReservation = null;
-        checkoutForm.querySelector('button[type="submit"]').disabled = false;
+        markOrderTerminal();
+      } else if (data.reservation_status === "expired") {
+        reservation.payment_status = data.payment_status;
+        reservation.status = data.reservation_status;
+        window.clearInterval(paymentPollingTimer);
+        if (
+          manualCheckoutEnabled &&
+          data.payment_provider === "manual_mpesa" &&
+          data.payment_status === "expired"
+        ) {
+          showLateManualReceiptForm(data);
+          showCheckoutResult(
+            "Reservation hold expired",
+            "If you already paid, submit your M-Pesa transaction code for organizer review. Do not pay again. Approval depends on verification and ticket availability.",
+            reservation.payment_reference
+          );
+        } else {
+          showCheckoutResult(
+            "Reservation expired",
+            "The payment window expired before payment was confirmed. Please create a new reservation.",
+            reservation.payment_reference
+          );
+          manualPaymentPanel.hidden = true;
+          checkoutForm.hidden = false;
+          pendingReservation = null;
+          checkoutForm.querySelector('button[type="submit"]').disabled = false;
+        }
         markOrderTerminal();
       } else if (manualCheckoutEnabled) {
         if (data.payment_status === "pending") {
@@ -378,7 +421,9 @@ async function submitManualReceipt(event) {
     pendingReservation.payment_status = data.payment_status;
     manualTransactionCode.disabled = true;
     manualReceiptFeedback.textContent =
-      "Payment code submitted. You can safely leave this page while the organizer verifies it.";
+      data.late_submission
+        ? "Late payment code submitted for organizer review. Tickets are not held and can be issued only if capacity remains."
+        : "Payment code submitted. You can safely leave this page while the organizer verifies it.";
     startLivePaymentPolling(pendingReservation);
   } catch (error) {
     manualReceiptFeedback.textContent = error.message;

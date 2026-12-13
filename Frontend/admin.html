@@ -50,6 +50,19 @@
         <button class="refresh-button" id="refresh-dashboard" type="button">Refresh data</button>
       </div>
       <div class="admin-metrics" id="admin-metrics"></div>
+      <section class="admin-panel inventory-panel" aria-labelledby="inventory-heading">
+        <div class="panel-heading">
+          <div><p class="eyebrow">INVENTORY</p><h2 id="inventory-heading">Ticket breakdown</h2></div>
+          <p class="table-note" id="event-details"></p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ticket category</th><th>Price</th><th>Capacity</th><th>Sold</th><th>Pending</th><th>Available</th></tr></thead>
+            <tbody id="inventory-rows"></tbody>
+          </table>
+          <p class="empty-state" id="empty-inventory" hidden>No ticket categories found.</p>
+        </div>
+      </section>
       <section class="admin-panel ticket-type-panel" aria-labelledby="ticket-type-heading">
         <div class="panel-heading">
           <div>

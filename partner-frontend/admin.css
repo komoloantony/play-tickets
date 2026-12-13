@@ -26,6 +26,9 @@
 .metric-card span { display: block; color: var(--muted); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
 .metric-card strong { display: block; margin-top: 9px; color: var(--gold-light); font: 500 30px 'Playfair Display', Georgia, serif; }
 .admin-panel { border: 1px solid var(--border); background: var(--surface); }
+.inventory-panel { margin-bottom: 22px; }
+.inventory-panel .panel-heading { padding: 20px 22px 0; }
+.inventory-panel .table-wrap { margin-top: 14px; }
 .panel-heading { padding: 21px 22px; border-bottom: 1px solid var(--border); }
 .event-picker-label { margin: 0 0 0 auto; color: var(--muted); }
 #event-picker { min-width: min(300px, 45vw); }

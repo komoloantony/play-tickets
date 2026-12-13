@@ -22,6 +22,9 @@ const metrics = document.getElementById("admin-metrics");
 const rows = document.getElementById("reservation-rows");
 const emptyReservations = document.getElementById("empty-reservations");
 const reservationCount = document.getElementById("reservation-count");
+const inventoryRows = document.getElementById("inventory-rows");
+const emptyInventory = document.getElementById("empty-inventory");
+const eventDetails = document.getElementById("event-details");
 const checkinForm = document.getElementById("ticket-checkin-form");
 const ticketCodeInput = document.getElementById("ticket-code");
 const checkinSubmit = document.getElementById("checkin-submit");
@@ -175,6 +178,34 @@ function renderMetrics() {
     metric("Confirmed sales · KSh", revenue.toLocaleString())
   );
   return available;
+}
+
+function renderInventory() {
+  const selectedEvent = eventData.find((event) => String(event.id) === eventPicker.value);
+  const ticketTypes = selectedEvent?.ticket_types || [];
+  inventoryRows.replaceChildren();
+  emptyInventory.hidden = ticketTypes.length > 0;
+  if (selectedEvent) {
+    eventDetails.textContent = `${selectedEvent.venue || "Venue not set"} · ${formatDate(selectedEvent.starts_at)}`;
+  } else {
+    eventDetails.textContent = "";
+  }
+  ticketTypes.forEach((type) => {
+    const row = document.createElement("tr");
+    [
+      type.name,
+      `KSh ${Number(type.price || 0).toLocaleString()}`,
+      type.capacity,
+      type.sold,
+      type.pending,
+      type.available
+    ].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    });
+    inventoryRows.append(row);
+  });
 }
 
 function formatDate(value) {
@@ -353,6 +384,7 @@ async function loadDashboard() {
     addTicketTypeButton.disabled = eventData.length === 0;
     const available = renderMetrics();
     dashboard.hidden = false;
+    renderInventory();
     await loadReservations();
     setMessage(`Dashboard updated. ${available} tickets available across all events.`, "success");
   } catch (error) {
@@ -370,7 +402,10 @@ accessForm.addEventListener("submit", (event) => {
   tokenInput.value = "";
   if (adminToken) loadDashboard();
 });
-eventPicker.addEventListener("change", () => loadReservations().catch((error) => setMessage(error.message, "error")));
+eventPicker.addEventListener("change", () => {
+  renderInventory();
+  loadReservations().catch((error) => setMessage(error.message, "error"));
+});
 ticketTypeForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!ticketTypeForm.reportValidity() || !ticketTypeEvent.value) return;

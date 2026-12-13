@@ -98,10 +98,12 @@ async function loadEvent() {
       }).format(startsAt);
     eventVenue.textContent = "Jesus Is Alive Ministries";
     renderTicketTypes();
-    bookButton.disabled = eventRecord.ticket_types.every(
+    bookButton.disabled = eventRecord.sales_open === false || eventRecord.ticket_types.every(
       (ticket) => Number(ticket.available) < 1
     );
-    if (bookButton.disabled) bookingFeedback.textContent = "All tickets are sold out.";
+    if (eventRecord.sales_open === false) {
+      bookingFeedback.textContent = "Tickets are currently being sold at the gate.";
+    } else if (bookButton.disabled) bookingFeedback.textContent = "All tickets are sold out.";
     window.setupPlayTicketsCheckout(eventRecord);
   } catch (error) {
     bookingFeedback.textContent = error.message;

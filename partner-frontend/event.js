@@ -348,9 +348,14 @@ async function loadEvent() {
     bookButton.disabled = eventRecord.ticket_types.every(
       (ticket) => Number(ticket.available) < 1
     );
-    bookingFeedback.textContent = bookButton.disabled
-      ? "All tickets are sold out."
-      : "";
+    if (eventRecord.sales_open === false) {
+      bookButton.disabled = true;
+      bookingFeedback.textContent = "Tickets are currently being sold at the gate.";
+    } else {
+      bookingFeedback.textContent = bookButton.disabled
+        ? "All tickets are sold out."
+        : "";
+    }
     await restoreSavedOrder();
   } catch (error) {
     bookingFeedback.textContent = window.location.protocol === "file:"

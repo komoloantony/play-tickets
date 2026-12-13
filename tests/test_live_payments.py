@@ -78,8 +78,10 @@ class PaymentFlowTests(unittest.TestCase):
                         response.headers.get("Access-Control-Allow-Origin"), origin
                     )
                     self.assertIn(
-                        "Authorization",
-                        response.headers.get("Access-Control-Allow-Headers", ""),
+                        "authorization",
+                        response.headers.get(
+                            "Access-Control-Allow-Headers", ""
+                        ).lower(),
                     )
 
     def create_reservation(
@@ -410,6 +412,125 @@ class PaymentFlowTests(unittest.TestCase):
         self.assertEqual(final_status["ticket_email_status"], "sent")
         self.assertEqual(duplicate_email.status_code, 200)
         send_ticket_email.assert_called_once()
+
+    def test_expired_manual_order_can_be_submitted_and_approved_if_tickets_remain(self):
+        with patch.object(app_module, "PAYMENT_MODE", "manual"), patch.dict(
+            os.environ, {"PLAY_TICKETS_ADMIN_TOKEN": "test-admin-token"}
+        ), patch.object(app_module, "send_ticket_email"):
+            created = self.client.post(
+                f"/api/v1/events/{self.event_id}/orders",
+                json={
+                    "buyer_name": "Amina",
+                    "buyer_email": "amina@example.test",
+                    "ticket_items": [
+                        {"ticket_type_id": self.ticket_type_id, "quantity": 1}
+                    ],
+                },
+            )
+            order = created.get_json()["order"]
+            with app_module.app.app_context():
+                db = get_db()
+                db.execute(
+                    "UPDATE orders SET expires_at = ? WHERE payment_reference = ?",
+                    (
+                        (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
+                        order["payment_reference"],
+                    ),
+                )
+                db.commit()
+
+            expired = self.client.get(
+                f"/api/v1/payments/{order['payment_reference']}"
+            ).get_json()
+            submitted = self.client.post(
+                f"/api/v1/payments/{order['payment_reference']}/manual-receipt",
+                json={"transaction_code": "QJK82ABC91"},
+            )
+            awaiting_review = self.client.get(
+                f"/api/v1/payments/{order['payment_reference']}"
+            ).get_json()
+            approved = self.client.post(
+                f"/api/v1/admin/payments/{order['payment_reference']}/review",
+                headers={"Authorization": "Bearer test-admin-token"},
+                json={"decision": "approve"},
+            )
+            final_status = self.client.get(
+                f"/api/v1/payments/{order['payment_reference']}"
+            ).get_json()
+
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(expired["reservation_status"], "expired")
+        self.assertEqual(expired["payment_status"], "expired")
+        self.assertEqual(submitted.status_code, 202)
+        self.assertTrue(submitted.get_json()["late_submission"])
+        self.assertEqual(awaiting_review["reservation_status"], "expired")
+        self.assertEqual(awaiting_review["payment_status"], "submitted")
+        self.assertEqual(awaiting_review["tickets"], [])
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.get_json()["reservation_status"], "confirmed")
+        self.assertEqual(final_status["payment_status"], "succeeded")
+        self.assertEqual(final_status["reservation_status"], "confirmed")
+        self.assertEqual(len(final_status["tickets"]), 1)
+
+    def test_expired_manual_payment_cannot_be_approved_after_capacity_is_sold(self):
+        with patch.object(app_module, "PAYMENT_MODE", "manual"), patch.dict(
+            os.environ, {"PLAY_TICKETS_ADMIN_TOKEN": "test-admin-token"}
+        ):
+            created = self.client.post(
+                f"/api/v1/events/{self.event_id}/orders",
+                json={
+                    "buyer_name": "Amina",
+                    "buyer_email": "amina@example.test",
+                    "ticket_items": [
+                        {"ticket_type_id": self.ticket_type_id, "quantity": 1}
+                    ],
+                },
+            )
+            order = created.get_json()["order"]
+            with app_module.app.app_context():
+                db = get_db()
+                db.execute(
+                    "UPDATE orders SET expires_at = ? WHERE payment_reference = ?",
+                    (
+                        (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
+                        order["payment_reference"],
+                    ),
+                )
+                db.execute(
+                    "UPDATE ticket_types SET capacity = 1 WHERE id = ?",
+                    (self.ticket_type_id,),
+                )
+                db.commit()
+            submitted = self.client.post(
+                f"/api/v1/payments/{order['payment_reference']}/manual-receipt",
+                json={"transaction_code": "QJK82ABC91"},
+            )
+            competing_order = self.client.post(
+                f"/api/v1/events/{self.event_id}/orders",
+                json={
+                    "buyer_name": "Bob",
+                    "buyer_email": "bob@example.test",
+                    "ticket_items": [
+                        {"ticket_type_id": self.ticket_type_id, "quantity": 1}
+                    ],
+                },
+            )
+            approval = self.client.post(
+                f"/api/v1/admin/payments/{order['payment_reference']}/review",
+                headers={"Authorization": "Bearer test-admin-token"},
+                json={"decision": "approve"},
+            )
+            late_status = self.client.get(
+                f"/api/v1/payments/{order['payment_reference']}"
+            ).get_json()
+
+        self.assertEqual(submitted.status_code, 202)
+        self.assertEqual(competing_order.status_code, 201)
+        self.assertEqual(approval.status_code, 409)
+        self.assertIn("Arrange a refund", approval.get_json()["error"])
+        self.assertEqual(late_status["reservation_status"], "expired")
+        self.assertEqual(late_status["payment_status"], "submitted")
+        self.assertEqual(late_status["tickets"], [])
 
     def test_smtp_failure_does_not_undo_approval_and_can_be_retried(self):
         with patch.object(app_module, "PAYMENT_MODE", "manual"), patch.dict(
