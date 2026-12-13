@@ -24,6 +24,7 @@ from database import (
     init_db,
     lock_row,
     remaining_tickets,
+    ticket_type_is_closed,
 )
 from payments import PaymentError, check_payment, is_configured, start_payment
 from ticket_service import generate_qr_svg, generate_ticket_pdf, generate_ticket_svg
@@ -388,6 +389,8 @@ def api_create_manual_order(event_id):
     total_amount = 0
     for ticket_type_id, quantity in requested:
         ticket_type = types_by_id[ticket_type_id]
+        if ticket_type_is_closed(ticket_type):
+            return jsonify({"error": f"{ticket_type['name']} tickets are sold out."}), 409
         try:
             unit_price = Decimal(str(ticket_type["price"]))
             if unit_price < 1 or unit_price != unit_price.to_integral_value():
@@ -592,6 +595,8 @@ def api_reserve_tickets(ticket_type_id):
     ).fetchone()
     if ticket_type is None:
         return jsonify({"error": "Ticket type not found."}), 404
+    if ticket_type_is_closed(ticket_type):
+        return jsonify({"error": f"{ticket_type['name']} tickets are sold out."}), 409
 
     try:
         payment_amount = Decimal(str(ticket_type["price"])) * quantity

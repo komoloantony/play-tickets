@@ -363,6 +363,9 @@ def lock_row(db, statement, parameters=()):
 
 def remaining_tickets(ticket_type):
     """Count tickets already sold and tickets still being held for payment."""
+    if ticket_type_is_closed(ticket_type):
+        return 0
+
     sold = get_db().execute(
         "SELECT COALESCE(SUM(i.quantity), 0) AS sold FROM order_items i "
         "JOIN orders o ON o.id = i.order_id "
@@ -372,6 +375,11 @@ def remaining_tickets(ticket_type):
         (ticket_type["id"], datetime.now(timezone.utc).isoformat()),
     ).fetchone()["sold"]
     return ticket_type["capacity"] - sold
+
+
+def ticket_type_is_closed(ticket_type):
+    """Return whether a ticket category is intentionally unavailable for sale."""
+    return "vip" in str(ticket_type["name"]).casefold()
 
 
 def expire_pending_reservations(db):
