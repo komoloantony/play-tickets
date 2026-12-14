@@ -8,6 +8,7 @@ import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 from io import BytesIO
@@ -1516,7 +1517,7 @@ def api_admin_retry_ticket_email(payment_reference):
 @app.get("/api/v1/admin/events")
 @admin_required
 def api_admin_event_sales():
-    """Show admins ticket capacity, confirmed sales, active holds, and tickets left."""
+    """Show admins ticket sales and check-in totals."""
     db = get_db()
     expire_pending_reservations(db)
     db.commit()
@@ -1546,12 +1547,42 @@ def api_admin_event_sales():
                 "pending": pending,
                 "available": row["capacity"] - sold - pending,
             })
+        yesterday_local = datetime.now(ZoneInfo("Africa/Nairobi")).date() - timedelta(days=1)
+        yesterday_start = datetime.combine(
+            yesterday_local, datetime.min.time(), ZoneInfo("Africa/Nairobi")
+        ).astimezone(timezone.utc)
+        today_start = (datetime.combine(
+            yesterday_local, datetime.min.time(), ZoneInfo("Africa/Nairobi")
+        ) + timedelta(days=1)).astimezone(timezone.utc)
+        checkin_totals = db.execute(
+            "SELECT "
+            "COALESCE(SUM(CASE WHEN tk.status = 'checked_in' THEN 1 ELSE 0 END), 0) AS checked_in, "
+            "COALESCE(SUM(CASE WHEN tk.status = 'issued' THEN 1 ELSE 0 END), 0) AS not_checked_in "
+            "FROM tickets tk JOIN ticket_types t ON t.id = tk.ticket_type_id "
+            "JOIN orders o ON o.id = tk.order_id "
+            "WHERE t.event_id = ? AND o.status = 'confirmed'",
+            (event["id"],),
+        ).fetchone()
+        scanned_yesterday = db.execute(
+            "SELECT COUNT(*) AS count FROM tickets tk "
+            "JOIN ticket_types t ON t.id = tk.ticket_type_id "
+            "JOIN orders o ON o.id = tk.order_id "
+            "WHERE t.event_id = ? AND o.status = 'confirmed' "
+            "AND tk.checked_in_at >= ? AND tk.checked_in_at < ?",
+            (event["id"], yesterday_start.isoformat(), today_start.isoformat()),
+        ).fetchone()["count"]
         result.append({
             "id": event["id"],
             "name": event["name"],
             "venue": event["venue"],
             "starts_at": event["starts_at"],
             "ticket_types": ticket_types,
+            "check_in_summary": {
+                "checked_in": checkin_totals["checked_in"],
+                "not_checked_in": checkin_totals["not_checked_in"],
+                "scanned_yesterday": scanned_yesterday,
+                "scanned_yesterday_date": yesterday_local.isoformat(),
+            },
         })
     return jsonify({"events": result})
 

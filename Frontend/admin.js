@@ -171,11 +171,22 @@ function renderMetrics() {
   const pending = ticketTypes.reduce((sum, type) => sum + Number(type.pending || 0), 0);
   const available = ticketTypes.reduce((sum, type) => sum + Number(type.available || 0), 0);
   const revenue = ticketTypes.reduce((sum, type) => sum + Number(type.sold || 0) * Number(type.price || 0), 0);
+  const checkInSummaries = eventData.map((event) => event.check_in_summary || {});
+  const checkedIn = checkInSummaries.reduce((sum, summary) => sum + Number(summary.checked_in || 0), 0);
+  const notCheckedIn = checkInSummaries.reduce((sum, summary) => sum + Number(summary.not_checked_in || 0), 0);
+  const scannedYesterday = checkInSummaries.reduce((sum, summary) => sum + Number(summary.scanned_yesterday || 0), 0);
+  const yesterdayDate = checkInSummaries.find((summary) => summary.scanned_yesterday_date)?.scanned_yesterday_date;
+  const yesterdayLabel = yesterdayDate
+    ? new Date(`${yesterdayDate}T12:00:00`).toLocaleDateString()
+    : "yesterday";
   metrics.replaceChildren(
     metric("Events", String(eventData.length)),
     metric("Tickets sold", String(sold)),
     metric("Pending holds", String(pending)),
-    metric("Confirmed sales · KSh", revenue.toLocaleString())
+    metric("Confirmed sales · KSh", revenue.toLocaleString()),
+    metric("Tickets checked in", String(checkedIn)),
+    metric("Not checked in", String(notCheckedIn)),
+    metric(`First check-ins · ${yesterdayLabel}`, String(scannedYesterday))
   );
   return available;
 }
@@ -457,6 +468,7 @@ checkinForm.addEventListener("submit", async (event) => {
     );
     ticketCodeInput.value = "";
     ticketCodeInput.focus();
+    await loadDashboard();
   } catch (error) {
     setCheckinMessage(error.message, "error");
     ticketCodeInput.select();
