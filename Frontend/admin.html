@@ -58,11 +58,12 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Ticket category</th><th>Price</th><th>Capacity</th><th>Sold</th><th>Pending</th><th>Available</th></tr></thead>
+            <thead><tr><th>Ticket category</th><th>Price</th><th>Capacity</th><th>Sold</th><th>Scanned</th><th>Awaiting check-in</th><th>Pending</th><th>Available</th></tr></thead>
             <tbody id="inventory-rows"></tbody>
           </table>
           <p class="empty-state" id="empty-inventory" hidden>No ticket categories found.</p>
         </div>
+        <p class="table-note">Scanned and awaiting counts are for confirmed tickets. Available is unreserved capacity.</p>
       </section>
       <section class="admin-panel ticket-type-panel" aria-labelledby="ticket-type-heading">
         <div class="panel-heading">
@@ -134,8 +135,8 @@
           <select id="event-picker" aria-label="Choose event"></select>
         </div>
         <div class="table-wrap">
-          <table>
-            <thead><tr><th>Buyer</th><th>Tickets</th><th>Payment</th><th>Amount</th><th>Status</th><th>Receipt / actions</th><th>Created</th></tr></thead>
+          <table class="reservations-table">
+            <thead><tr><th>Buyer</th><th>Tickets</th><th>Ticket scan times</th><th>Payment</th><th>Amount</th><th>Status</th><th>Receipt / actions</th><th>Created</th></tr></thead>
             <tbody id="reservation-rows"></tbody>
           </table>
           <p class="empty-state" id="empty-reservations" hidden>No reservations found for this event.</p>

@@ -1538,12 +1538,22 @@ def api_admin_event_sales():
         for row in rows:
             sold = row["sold"]
             pending = row["pending"]
+            scan_counts = db.execute(
+                "SELECT "
+                "COALESCE(SUM(CASE WHEN tk.status = 'checked_in' THEN 1 ELSE 0 END), 0) AS checked_in, "
+                "COALESCE(SUM(CASE WHEN tk.status = 'issued' THEN 1 ELSE 0 END), 0) AS not_checked_in "
+                "FROM tickets tk JOIN orders o ON o.id = tk.order_id "
+                "WHERE tk.ticket_type_id = ? AND o.status = 'confirmed'",
+                (row["id"],),
+            ).fetchone()
             ticket_types.append({
                 "id": row["id"],
                 "name": row["name"],
                 "price": row["price"],
                 "capacity": row["capacity"],
                 "sold": sold,
+                "checked_in": scan_counts["checked_in"],
+                "not_checked_in": scan_counts["not_checked_in"],
                 "pending": pending,
                 "available": row["capacity"] - sold - pending,
             })
@@ -1619,6 +1629,7 @@ def api_admin_reservations(event_id):
         (event_id, limit, offset),
     ).fetchall()
     items_by_order = {}
+    tickets_by_order = {}
     if rows:
         order_ids = [row["id"] for row in rows]
         placeholders = ", ".join("?" for _ in order_ids)
@@ -1630,6 +1641,20 @@ def api_admin_reservations(event_id):
         ).fetchall()
         for item in item_rows:
             items_by_order.setdefault(item["order_id"], []).append(item)
+        ticket_rows = db.execute(
+            "SELECT tk.order_id, tk.ticket_number, tk.status, tk.checked_in_at, "
+            "t.name AS ticket_type "
+            "FROM tickets tk LEFT JOIN ticket_types t ON t.id = tk.ticket_type_id "
+            f"WHERE tk.order_id IN ({placeholders}) ORDER BY tk.order_id, tk.ticket_number",
+            tuple(order_ids),
+        ).fetchall()
+        for ticket in ticket_rows:
+            tickets_by_order.setdefault(ticket["order_id"], []).append({
+                "ticket_number": ticket["ticket_number"],
+                "ticket_type": ticket["ticket_type"],
+                "status": ticket["status"],
+                "checked_in_at": ticket["checked_in_at"],
+            })
     total = db.execute(
         "SELECT COUNT(*) AS count FROM orders o JOIN ticket_types t ON t.id = o.ticket_type_id"
         " WHERE t.event_id = ?",
@@ -1643,6 +1668,7 @@ def api_admin_reservations(event_id):
             "buyer_name": row["buyer_name"],
             "buyer_email": row["buyer_email"],
             "ticket_type_id": row["ticket_type_id"] if len(items) <= 1 else None,
+            "tickets": tickets_by_order.get(row["id"], []),
             "ticket_type": ", ".join(
                 f"{item['quantity']} × {item['ticket_type']}" for item in items
             ) or row["ticket_type"],

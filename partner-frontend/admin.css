@@ -47,6 +47,8 @@ th { color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: 1px
 th, td { padding: 14px 16px; border-bottom: 1px solid #28251e; white-space: nowrap; }
 td:first-child { min-width: 210px; white-space: normal; }
 td small { display: block; color: var(--muted); }
+.reservations-table td:nth-child(3) { min-width: 250px; white-space: normal; }
+.reservations-table td:nth-child(3) small { margin-bottom: 4px; white-space: normal; }
 .status-pill { display: inline-block; padding: 4px 9px; border: 1px solid #74602f; color: var(--gold-light); font-size: 10px; text-transform: capitalize; }
 .status-pill.confirmed { border-color: #3c6b45; color: #a5d5a1; }
 .status-pill.failed, .status-pill.cancelled, .status-pill.expired { border-color: #70423c; color: #f29a8c; }

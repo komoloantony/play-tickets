@@ -212,6 +212,8 @@ function renderInventory() {
       `KSh ${Number(type.price || 0).toLocaleString()}`,
       type.capacity,
       type.sold,
+      type.checked_in ?? "—",
+      type.not_checked_in ?? "—",
       type.pending,
       type.available
     ].forEach((value) => {
@@ -227,6 +229,17 @@ function formatDate(value) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function formatDateInNairobi(value) {
+  if (!value) return "time unavailable";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-KE", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Africa/Nairobi"
+  }).format(date);
 }
 
 async function loadReservations() {
@@ -260,6 +273,22 @@ async function loadReservations() {
     buyer.append(buyerEmail);
     const ticket = document.createElement("td");
     ticket.textContent = `${reservation.quantity} × ${reservation.ticket_type}`;
+    const ticketScanTimes = document.createElement("td");
+    const reservationTickets = reservation.tickets || [];
+    if (!Array.isArray(reservation.tickets)) {
+      ticketScanTimes.textContent = "Scan timestamps unavailable";
+    } else if (reservationTickets.length === 0) {
+      ticketScanTimes.textContent = "No tickets issued";
+    } else {
+      reservationTickets.forEach((issuedTicket) => {
+        const scanTime = document.createElement("small");
+        const scanStatus = issuedTicket.status === "checked_in"
+          ? `Scanned ${formatDateInNairobi(issuedTicket.checked_in_at)}`
+          : "Not scanned";
+        scanTime.textContent = `#${issuedTicket.ticket_number} ${issuedTicket.ticket_type || reservation.ticket_type}: ${scanStatus}`;
+        ticketScanTimes.append(scanTime);
+      });
+    }
     const payment = document.createElement("td");
     payment.textContent = reservation.payment_provider === "manual_mpesa"
       ? "M-Pesa · Pochi la Biashara"
@@ -332,7 +361,7 @@ async function loadReservations() {
     receipt.append(deleteButton);
     const created = document.createElement("td");
     created.textContent = formatDate(reservation.created_at);
-    row.append(buyer, ticket, payment, amount, status, receipt, created);
+    row.append(buyer, ticket, ticketScanTimes, payment, amount, status, receipt, created);
     rows.append(row);
   });
   const start = total === 0 ? 0 : reservationOffset + 1;

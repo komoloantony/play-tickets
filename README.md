@@ -104,7 +104,7 @@ Set-Location Frontend
 python -m http.server 8001
 ```
 
-Open `http://127.0.0.1:8001/admin.html`. For the deployed storefront, open `https://play-tickets-1.onrender.com/admin.html`; the page connects to the API at `https://play-tickets.onrender.com`. Enter the admin token configured for the backend to view ticket sales, pending holds, checked-in and not-checked-in totals, and first check-ins from yesterday (Nairobi time), or use the ticket check-in tool. Successful check-ins refresh the dashboard totals. Reservations are shown 100 per page with previous/next navigation. Admins can permanently delete a reservation; deleting a confirmed reservation requires typing its exact payment reference and also removes its ticket records, without refunding or reversing payment. Staff can scan using a supported browser camera, a USB QR scanner, or enter the printed ticket code. The token is held in browser memory for this tab and is not saved in the frontend files.
+Open `http://127.0.0.1:8001/admin.html`. For the deployed storefront, open `https://play-tickets-1.onrender.com/admin.html`; the page connects to the API at `https://play-tickets.onrender.com`. Enter the admin token configured for the backend to view ticket sales, pending holds, checked-in and not-checked-in totals, per-category scanned and awaiting check-in counts, and first check-ins from yesterday (Nairobi time). The reservation list includes each issued ticket's scan time in Nairobi time. Successful check-ins refresh the dashboard totals. Reservations are shown 100 per page with previous/next navigation. Admins can permanently delete a reservation; deleting a confirmed reservation requires typing its exact payment reference and also removes its ticket records, without refunding or reversing payment. Staff can scan using a supported browser camera, a USB QR scanner, or enter the printed ticket code. The token is held in browser memory for this tab and is not saved in the frontend files.
 
 The storefront displays the support number **0711 422 001**, the refund rule (no refunds for buyer cancellations; full refunds if the organizer cancels), and a short privacy notice describing how order and receipt-code data are used. The static pages load live event ticket prices and remaining availability from the API; checkout and the API also enforce inventory limits.
 
@@ -131,8 +131,8 @@ All API routes use the `/api/v1` prefix and exchange JSON.
 | `POST` | `/api/v1/payments/callbacks/<provider>/<callback_token>` | Receive a token-protected live provider callback over HTTPS. |
 | `POST` | `/api/v1/sandbox/payments/<payment_reference>/result` | Simulate a payment result while sandbox mode is enabled (admin token required). |
 | `POST` | `/api/v1/sandbox/callbacks/<provider>/<callback_token>` | Receive a token-protected mock callback through an HTTPS tunnel. |
-| `GET` | `/api/v1/admin/events` | Show each event's ticket capacity, confirmed sales, active holds, tickets left, and `check_in_summary` counts for checked-in tickets, not-checked-in tickets, and first check-ins from yesterday (Nairobi time; admin token required). |
-| `GET` | `/api/v1/admin/events/<event_id>/reservations` | Show a page of up to 100 reservations for one event; use `limit` and `offset` to paginate (admin token required). |
+| `GET` | `/api/v1/admin/events` | Show each event's ticket capacity, confirmed sales, active holds, tickets left, per-category scan counts, and `check_in_summary` counts (admin token required). |
+| `GET` | `/api/v1/admin/events/<event_id>/reservations` | Show a page of up to 100 reservations with individual ticket scan timestamps; use `limit` and `offset` to paginate (admin token required). |
 | `DELETE` | `/api/v1/admin/events/<event_id>/reservations/<order_id>` | Permanently delete one reservation and dependent tickets after confirmation (admin token required). |
 
 ### Admin access
