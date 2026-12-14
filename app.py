@@ -57,7 +57,7 @@ CORS(
     resources={
         r"/api/.*": {
             "origins": cors_origins,
-            "methods": ["GET", "POST", "OPTIONS"],
+            "methods": ["GET", "POST", "DELETE", "OPTIONS"],
             "allow_headers": ["Authorization", "Content-Type"],
         }
     },
@@ -1665,6 +1665,42 @@ def api_admin_reservations(event_id):
         "reservations": reservations,
         "pagination": {"limit": limit, "offset": offset, "total": total},
     })
+
+
+@app.delete("/api/v1/admin/events/<int:event_id>/reservations/<int:order_id>")
+@admin_required
+def api_admin_delete_reservation(event_id, order_id):
+    """Permanently remove one reservation and its dependent ticket records."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Confirm the deletion in the request body."}), 400
+
+    db = get_db()
+    order = db.execute(
+        "SELECT o.id, o.status, o.payment_reference, e.status AS email_status "
+        "FROM orders o JOIN ticket_types t ON t.id = o.ticket_type_id "
+        "LEFT JOIN ticket_email_outbox e ON e.order_id = o.id "
+        "WHERE o.id = ? AND t.event_id = ?",
+        (order_id, event_id),
+    ).fetchone()
+    if order is None:
+        return jsonify({"error": "Reservation not found for this event."}), 404
+    if order["email_status"] == "sending":
+        return jsonify({"error": "This reservation's ticket email is being sent. Try again after it finishes."}), 409
+
+    confirmation = str(data.get("confirmation", ""))
+    if order["status"] == "confirmed":
+        reference = order["payment_reference"]
+        if not reference or not hmac.compare_digest(confirmation, str(reference)):
+            return jsonify({
+                "error": "To delete a confirmed reservation, provide its exact payment reference as confirmation."
+            }), 400
+    elif confirmation != "DELETE":
+        return jsonify({"error": "Send confirmation as DELETE to permanently remove this reservation."}), 400
+
+    db.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+    db.commit()
+    return jsonify({"deleted": True, "reservation_id": order_id})
 
 
 with app.app_context():

@@ -22,6 +22,8 @@ const metrics = document.getElementById("admin-metrics");
 const rows = document.getElementById("reservation-rows");
 const emptyReservations = document.getElementById("empty-reservations");
 const reservationCount = document.getElementById("reservation-count");
+const previousReservationsButton = document.getElementById("previous-reservations");
+const nextReservationsButton = document.getElementById("next-reservations");
 const inventoryRows = document.getElementById("inventory-rows");
 const emptyInventory = document.getElementById("empty-inventory");
 const eventDetails = document.getElementById("event-details");
@@ -33,6 +35,8 @@ const cameraButton = document.getElementById("start-ticket-camera");
 const cameraVideo = document.getElementById("ticket-scan-video");
 let adminToken = "";
 let eventData = [];
+let reservationOffset = 0;
+const RESERVATION_PAGE_SIZE = 100;
 let cameraStream;
 let cameraFrame;
 let scanning = false;
@@ -231,9 +235,20 @@ async function loadReservations() {
     rows.replaceChildren();
     emptyReservations.hidden = false;
     reservationCount.textContent = "";
+    previousReservationsButton.disabled = true;
+    nextReservationsButton.disabled = true;
     return;
   }
-  const data = await adminRequest(`/api/v1/admin/events/${encodeURIComponent(eventId)}/reservations?limit=100`);
+  const data = await adminRequest(
+    `/api/v1/admin/events/${encodeURIComponent(eventId)}/reservations?limit=${RESERVATION_PAGE_SIZE}&offset=${reservationOffset}`
+  );
+  const total = Number(data.pagination.total || 0);
+  if (reservationOffset > 0 && reservationOffset >= total) {
+    reservationOffset = total === 0
+      ? 0
+      : Math.floor((total - 1) / RESERVATION_PAGE_SIZE) * RESERVATION_PAGE_SIZE;
+    return loadReservations();
+  }
   rows.replaceChildren();
   emptyReservations.hidden = data.reservations.length > 0;
   data.reservations.forEach((reservation) => {
@@ -309,12 +324,63 @@ async function loadReservations() {
       retryButton.addEventListener("click", () => retryTicketEmail(reservation));
       receipt.append(retryButton);
     }
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "payment-review-button delete-reservation-button";
+    deleteButton.textContent = "Delete reservation";
+    deleteButton.addEventListener("click", () => deleteReservation(reservation, eventId));
+    receipt.append(deleteButton);
     const created = document.createElement("td");
     created.textContent = formatDate(reservation.created_at);
     row.append(buyer, ticket, payment, amount, status, receipt, created);
     rows.append(row);
   });
-  reservationCount.textContent = `${data.reservations.length} of ${data.pagination.total} reservations · Showing the most recent 100`;
+  const start = total === 0 ? 0 : reservationOffset + 1;
+  const end = Math.min(reservationOffset + data.reservations.length, total);
+  const currentPage = Math.floor(reservationOffset / RESERVATION_PAGE_SIZE) + 1;
+  const pageCount = Math.max(1, Math.ceil(total / RESERVATION_PAGE_SIZE));
+  reservationCount.textContent = total
+    ? `Showing ${start}–${end} of ${total} reservations · Page ${currentPage} of ${pageCount}`
+    : "No reservations to show.";
+  previousReservationsButton.disabled = reservationOffset === 0;
+  nextReservationsButton.disabled = reservationOffset + RESERVATION_PAGE_SIZE >= total;
+}
+
+async function deleteReservation(reservation, eventId) {
+  const summary = `${reservation.buyer_name} · ${reservation.quantity} ticket(s) · ${reservation.status}`;
+  const confirmed = window.confirm(
+    `Permanently delete reservation #${reservation.id} for ${summary}? This also removes its tickets and cannot be undone. Deleting a confirmed reservation does not refund or reverse any payment.`
+  );
+  if (!confirmed) return;
+
+  let confirmation = "DELETE";
+  if (reservation.status === "confirmed") {
+    const reference = String(reservation.payment_reference || "");
+    if (!reference) {
+      setMessage("This confirmed reservation has no payment reference, so it cannot be safely deleted from the dashboard.", "error");
+      return;
+    }
+    const typedReference = window.prompt(
+      `This reservation is confirmed. To invalidate its tickets and permanently delete it, type its payment reference exactly:\n${reference}`
+    );
+    if (typedReference !== reference) return;
+    confirmation = typedReference;
+  }
+
+  try {
+    await adminRequest(
+      `/api/v1/admin/events/${encodeURIComponent(eventId)}/reservations/${encodeURIComponent(reservation.id)}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmation })
+      }
+    );
+    await loadDashboard();
+    setMessage(`Reservation #${reservation.id} was permanently deleted.`, "success");
+  } catch (error) {
+    setMessage(error.message, "error");
+  }
 }
 
 async function reviewManualPayment(reservation, decision) {
@@ -414,7 +480,16 @@ accessForm.addEventListener("submit", (event) => {
   if (adminToken) loadDashboard();
 });
 eventPicker.addEventListener("change", () => {
+  reservationOffset = 0;
   renderInventory();
+  loadReservations().catch((error) => setMessage(error.message, "error"));
+});
+previousReservationsButton.addEventListener("click", () => {
+  reservationOffset = Math.max(0, reservationOffset - RESERVATION_PAGE_SIZE);
+  loadReservations().catch((error) => setMessage(error.message, "error"));
+});
+nextReservationsButton.addEventListener("click", () => {
+  reservationOffset += RESERVATION_PAGE_SIZE;
   loadReservations().catch((error) => setMessage(error.message, "error"));
 });
 ticketTypeForm.addEventListener("submit", async (event) => {

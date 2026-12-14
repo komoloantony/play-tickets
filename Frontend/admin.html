@@ -135,12 +135,18 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Buyer</th><th>Tickets</th><th>Payment</th><th>Amount</th><th>Status</th><th>Receipt / review</th><th>Created</th></tr></thead>
+            <thead><tr><th>Buyer</th><th>Tickets</th><th>Payment</th><th>Amount</th><th>Status</th><th>Receipt / actions</th><th>Created</th></tr></thead>
             <tbody id="reservation-rows"></tbody>
           </table>
           <p class="empty-state" id="empty-reservations" hidden>No reservations found for this event.</p>
         </div>
-        <p class="table-note" id="reservation-count"></p>
+        <div class="reservation-pagination">
+          <p class="table-note" id="reservation-count" aria-live="polite"></p>
+          <div class="reservation-pagination-controls" aria-label="Reservation pages">
+            <button class="refresh-button" id="previous-reservations" type="button" disabled>Previous</button>
+            <button class="refresh-button" id="next-reservations" type="button" disabled>Next</button>
+          </div>
+        </div>
       </section>
     </section>
   </main>
